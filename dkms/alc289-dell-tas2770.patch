@@ -1,12 +1,13 @@
 ALC289 / Dell XPS 15 9520: drive the TAS2770 woofer amps
 
 Original driver code by rg422 (https://github.com/rg422/xps9520-linux-woofers),
-with a system-sleep fix and the amps' 100 Hz high-pass filter added.
+with a system-sleep fix, the amps' 100 Hz high-pass filter and a lower peak limit
+added, and the woofers moved to DAC 0x03, which has no bass cut.
 SPDX-License-Identifier: GPL-2.0-or-later
 
 --- a/sound/hda/codecs/realtek/alc269.c
 +++ b/sound/hda/codecs/realtek/alc269.c
-@@ -2169,6 +2169,341 @@
+@@ -2169,6 +2169,367 @@
  		alc298_lg_gram_style_init_amps(codec);
  }
  
@@ -15,7 +16,12 @@ SPDX-License-Identifier: GPL-2.0-or-later
 + * I2C addresses 0x41 (left) and 0x42 (right). They are not described in ACPI. They sit
 + * behind the ALC289's own I2C master, which is driven through vendor coefficients, and
 + * they get their audio as I2S from pin 0x17 (the "Bass Speaker" pin). The register
-+ * values below are what Dell's Windows Realtek driver sends, except for the high-pass.
++ * values below are what Dell's Windows Realtek driver sends, except for the high-pass
++ * and the limiter threshold.
++ *
++ * DAC 0x02 has a fixed third-order high-pass at about 255 Hz in front of its outputs,
++ * which suits the tweeters on pin 0x14 but takes the bass away from the woofers. DAC 0x03
++ * has none, so the woofers play from there, together with the headphones.
 + *
 + * The amps shut themselves down when the I2S clock stops (codec idle) and do not
 + * restart when it comes back, so they are switched on for each playback stream and
@@ -40,6 +46,9 @@ SPDX-License-Identifier: GPL-2.0-or-later
 +#define TAS2770_PWR_SHUTDOWN	0x02
 +#define TAS2770_PB_CFG1		0x04
 +#define TAS2770_HPF_100HZ	0x03	/* playback high-pass corner, at 48 kHz */
++#define TAS2770_LIM_TH_MAX	0x18
++#define TAS2770_LIM_TH_MIN	0x19
++#define TAS2770_LIM_4V		0x14	/* 2 V + 0.1 V per step; Windows: 7.5 V max, 5.7 V min */
 +#define TAS2770_TDM_CFG2	0x0c
 +#define TAS2770_TDM_CFG5	0x0f
 +#define TAS2770_TDM_CFG6	0x10
@@ -71,12 +80,14 @@ SPDX-License-Identifier: GPL-2.0-or-later
 +static const u8 alc289_tas2770_init_tail[][2] = {
 +	{ 0x03, 0x09 },			/* amplifier level, as on Windows */
 +	/*
-+	 * Not from Windows, which runs a speaker protection algorithm on the audio DSP.
-+	 * Without it, keep the bass these small woofers can't reproduce away from them.
++	 * The high-pass and the lower limiter threshold are not from Windows, which runs a
++	 * speaker protection algorithm on the audio DSP. Without it, keep the bass these
++	 * small woofers can't reproduce away from them, and cap their peak voltage.
 +	 */
 +	{ TAS2770_PB_CFG1, TAS2770_HPF_100HZ },
-+	{ 0x1c, 0x4c }, { 0x1d, 0x4e }, { 0x1b, 0x01 }, { 0x19, 0x25 },
-+	{ 0x18, 0x37 }, { 0x1a, 0x40 }, { 0x16, 0x76 }, { 0x17, 0x10 },
++	{ 0x1c, 0x4c }, { 0x1d, 0x4e }, { 0x1b, 0x01 },
++	{ TAS2770_LIM_TH_MIN, TAS2770_LIM_4V }, { TAS2770_LIM_TH_MAX, TAS2770_LIM_4V },
++	{ 0x1a, 0x40 }, { 0x16, 0x76 }, { 0x17, 0x10 },
 +	{ 0x15, 0x15 }, { 0x07, 0x86 },
 +	{ TAS2770_PWR_CTRL, TAS2770_PWR_MUTE },
 +};
@@ -177,7 +188,9 @@ SPDX-License-Identifier: GPL-2.0-or-later
 +					 const struct alc289_tas2770_amp *amp)
 +{
 +	return alc289_tas2770_read(codec, amp->addr, TAS2770_TDM_CFG2) == amp->tdm_cfg2 &&
-+	       alc289_tas2770_read(codec, amp->addr, TAS2770_PB_CFG1) == TAS2770_HPF_100HZ;
++	       alc289_tas2770_read(codec, amp->addr, TAS2770_PB_CFG1) == TAS2770_HPF_100HZ &&
++	       alc289_tas2770_read(codec, amp->addr, TAS2770_LIM_TH_MAX) == TAS2770_LIM_4V &&
++	       alc289_tas2770_read(codec, amp->addr, TAS2770_LIM_TH_MIN) == TAS2770_LIM_4V;
 +}
 +
 +/* Program any amp that lost its registers. Leaves it muted. */
@@ -323,10 +336,16 @@ SPDX-License-Identifier: GPL-2.0-or-later
 +static void alc289_fixup_dell_tas2770(struct hda_codec *codec,
 +				      const struct hda_fixup *fix, int action)
 +{
++	static const hda_nid_t conn[] = { 0x02, 0x03 }; /* exclude 0x06, no volume */
++	static const hda_nid_t preferred_pairs[] = {
++		0x14, 0x02, 0x17, 0x03, 0x21, 0x03, 0
++	};
 +	struct alc_spec *spec = codec->spec;
 +
 +	switch (action) {
 +	case HDA_FIXUP_ACT_PRE_PROBE:
++		snd_hda_override_conn_list(codec, 0x17, ARRAY_SIZE(conn), conn);
++		spec->gen.preferred_dacs = preferred_pairs;
 +		alc289_tas2770.codec = codec;
 +		alc289_tas2770.open_count = 0;
 +		alc289_tas2770.streaming = false;
@@ -335,6 +354,14 @@ SPDX-License-Identifier: GPL-2.0-or-later
 +		spec->gen.pcm_playback_hook = alc289_tas2770_playback_hook;
 +		alc289_tas2770.orig_shutup = spec->shutup;
 +		spec->shutup = alc289_tas2770_shutup;
++		break;
++	case HDA_FIXUP_ACT_BUILD:
++		/*
++		 * The woofers and headphones share a volume. Hide both DAC volumes from
++		 * sound servers, as on the ThinkPad X1 Gen 7, so that they only use Master.
++		 */
++		rename_ctl(codec, "Front Playback Volume", "DAC1 Playback Volume");
++		rename_ctl(codec, "Bass Speaker Playback Volume", "DAC2 Playback Volume");
 +		break;
 +	case HDA_FIXUP_ACT_INIT:	/* probe and every resume */
 +		alc289_tas2770_program(codec);
@@ -348,7 +375,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
  static void gpio2_mic_hotkey_event(struct hda_codec *codec,
  				   struct hda_jack_callback *event)
  {
-@@ -4268,6 +4603,7 @@
+@@ -4268,6 +4629,7 @@
  	ALC289_FIXUP_DELL_SPK1,
  	ALC289_FIXUP_DELL_SPK2,
  	ALC289_FIXUP_DUAL_SPK,
@@ -356,7 +383,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
  	ALC289_FIXUP_RTK_AMP_DUAL_SPK,
  	ALC294_FIXUP_SPK2_TO_DAC1,
  	ALC294_FIXUP_ASUS_DUAL_SPK,
-@@ -5943,6 +6279,12 @@
+@@ -5943,6 +6305,12 @@
  		.chained = true,
  		.chain_id = ALC289_FIXUP_DELL_SPK2
  	},
@@ -364,12 +391,12 @@ SPDX-License-Identifier: GPL-2.0-or-later
 +		.type = HDA_FIXUP_FUNC,
 +		.v.func = alc289_fixup_dell_tas2770,
 +		.chained = true,
-+		.chain_id = ALC289_FIXUP_DUAL_SPK
++		.chain_id = ALC289_FIXUP_DELL_SPK2
 +	},
  	[ALC289_FIXUP_RTK_AMP_DUAL_SPK] = {
  		.type = HDA_FIXUP_FUNC,
  		.v.func = alc285_fixup_speaker2_to_dac1,
-@@ -7440,7 +7782,7 @@
+@@ -7440,7 +7808,7 @@
  	SND_PCI_QUIRK(0x1028, 0x0a62, "Dell Precision 5560", ALC289_FIXUP_DUAL_SPK),
  	SND_PCI_QUIRK(0x1028, 0x0a9d, "Dell Latitude 5430", ALC269_FIXUP_DELL4_MIC_NO_PRESENCE),
  	SND_PCI_QUIRK(0x1028, 0x0a9e, "Dell Latitude 5430", ALC269_FIXUP_DELL4_MIC_NO_PRESENCE),
@@ -378,7 +405,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
  	SND_PCI_QUIRK(0x1028, 0x0b1a, "Dell Precision 5570", ALC289_FIXUP_DUAL_SPK),
  	SND_PCI_QUIRK(0x1028, 0x0b27, "Dell", ALC245_FIXUP_CS35L41_SPI_2),
  	SND_PCI_QUIRK(0x1028, 0x0b28, "Dell", ALC245_FIXUP_CS35L41_SPI_2),
-@@ -8738,6 +9080,7 @@
+@@ -8738,6 +9106,7 @@
  	{.id = ALC293_FIXUP_LENOVO_SPK_NOISE, .name = "lenovo-spk-noise"},
  	{.id = ALC233_FIXUP_LENOVO_LINE2_MIC_HOTKEY, .name = "lenovo-hotkey"},
  	{.id = ALC255_FIXUP_DELL_SPK_NOISE, .name = "dell-spk-noise"},

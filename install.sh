@@ -2,7 +2,8 @@
 # Install the patched driver through DKMS for the running kernel: sudo ./install.sh
 set -euo pipefail
 cd "$(dirname "$0")"
-name=xps9520-woofers ver=1.0 kver=$(uname -r)
+name=xps9520-woofers kver=$(uname -r)
+ver=$(sed -nE 's/^PACKAGE_VERSION="(.*)"/\1/p' dkms/dkms.conf)
 src=/usr/src/$name-$ver
 
 die() { echo "install: $*" >&2; exit 1; }
@@ -15,10 +16,11 @@ if [[ $(mokutil --sb-state 2> /dev/null) == *'SecureBoot enabled'* ]]; then
 	die "Secure Boot is on: enroll the DKMS key first (sudo mokutil --import /var/lib/dkms/mok.pub), or the module will not load"
 fi
 
-if [[ -n $(dkms status -m $name -v $ver 2> /dev/null) ]]; then
-	dkms remove -m $name -v $ver --all
-fi
-rm -rf "$src"
+# replace any version already installed
+for v in $(dkms status -m $name 2> /dev/null | sed -nE "s#^$name/([^,:]+).*#\1#p" | sort -u); do
+	dkms remove -m $name -v "$v" --all
+done
+rm -rf /usr/src/$name-[0-9]*
 install -d "$src"
 install -m 644 dkms/dkms.conf dkms/Kbuild dkms/alc289-dell-tas2770.patch "$src/"
 install -m 755 dkms/prepare-source.sh "$src/"
@@ -37,4 +39,4 @@ fi
 dkms add -m $name -v $ver
 dkms install -m $name -v $ver -k "$kver"
 echo
-echo "Installed for $kver. Reboot to load it, then run ./status.sh"
+echo "Installed $ver for $kver. Reboot to load it, then run ./status.sh"

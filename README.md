@@ -9,11 +9,14 @@ the amps and how to program them, with these additions:
 
 - **Fedora kernels:** the right driver source is fetched and checked for each kernel update.
 - **Sleep fix:** the periodic amp check stops, and the amps shut down, before suspend and power-off.
-- **Bass protection:** the amps' own 100 Hz high-pass filter is on. It only affects the woofers.
+- **Full bass (1.1):** the woofers play from DAC 0x03. DAC 0x02, which Linux uses for all speakers on
+  this laptop, has a fixed filter that takes 14 dB off at 150 Hz and 24 dB off at 100 Hz.
+- **Woofer protection:** the amps' own 100 Hz high-pass filter is on, and their peak limiter is set to
+  4 V instead of Windows' 7.5 V. Both only affect the woofers.
 
-> **Status:** builds on Fedora 44 kernels 7.3.6, 7.3.8 and 7.3.10. On 7.3.10 both woofers play after
-> boot and after sleep, measured at the amps. See the checklist below for what is untested. It writes amplifier registers found by reverse engineering: use it at
-> your own risk.
+> **Status:** 1.1 builds on Fedora 44 kernels 7.3.6, 7.3.8 and 7.3.10, but is **not yet tested on
+> hardware**. 1.0 played both woofers after boot and after sleep on 7.3.10, measured at the amps. This
+> writes amplifier registers found by reverse engineering: use it at your own risk.
 
 ## Install
 
@@ -21,6 +24,9 @@ the amps and how to program them, with these additions:
 sudo dnf install dkms kernel-devel-$(uname -r)
 sudo ./install.sh
 ```
+
+**Load the `XPS 15 Woofers 1.1` preset below before playing anything on 1.1.** rg422's preset and the
+Fuller one boost bass to make up for the filter that 1.1 avoids, so they are far too strong for it.
 
 Reboot, then run `./status.sh`. It should say `driver loaded: patched`.
 
@@ -40,36 +46,38 @@ wrong source could corrupt memory. For each kernel, `dkms/prepare-source.sh`:
 
 If any step fails, including when there is no network, nothing is installed for that kernel and
 Fedora's driver is used: the tweeters play and the woofers don't. Retry with `sudo dkms autoinstall`.
-The build log is `/var/lib/dkms/xps9520-woofers/1.0/build/make.log`.
+The build log is `/var/lib/dkms/xps9520-woofers/1.1/build/make.log`.
 
 rg422's `xps-woofers` service can stay installed as a fallback. It exits by itself when this driver is
 loaded, and drives the woofers when it isn't (without the high-pass filter).
 
 ## Speaker protection
 
-Windows runs TI's speaker protection algorithm; Linux does not. What limits the woofers here is the
-100 Hz high-pass and the amps' peak limiter at about 7.5 V, as set by Dell's Windows driver. Neither replaces the
-real thing, so avoid sustained loud bass. An equalizer such as rg422's EasyEffects preset is still
-worth using for sound quality.
+Windows runs TI's speaker protection algorithm; Linux does not. What limits the woofers here is
+the amps' 100 Hz high-pass and 4 V peak limiter, plus the bass compressor in the EasyEffects preset.
+None of them replaces the real thing, so avoid sustained loud bass.
 
-## Fuller EasyEffects preset
+## EasyEffects presets
 
-[`easyeffects/XPS 15 Woofers Fuller.json`](easyeffects/) is rg422's preset with more bass (+4 dB at
-145 Hz) and top treble (+2.5 dB at 12 kHz). The bass compressor starts 4 dB later, so the woofers work
-harder on loud music: turn it down if anything buzzes.
+Both are based on rg422's preset.
+
+| Preset | For driver | Compared with rg422's |
+|---|---|---|
+| [`XPS 15 Woofers 1.1`](easyeffects/) | 1.1 | no bass boost, +2.5 dB at 12 kHz |
+| [`XPS 15 Woofers Fuller`](easyeffects/) | 1.0 only | +4 dB at 145 Hz, +2.5 dB at 12 kHz, later bass compression |
 
 ```sh
-cp "easyeffects/XPS 15 Woofers Fuller.json" ~/.local/share/easyeffects/output/
-easyeffects -l "XPS 15 Woofers Fuller"
+cp easyeffects/*.json ~/.local/share/easyeffects/output/
+easyeffects -l "XPS 15 Woofers 1.1"
 ```
 
 ## Test checklist
 
-- [x] woofers play after boot (7.3.10, 2026-12-27)
+- [x] woofers play after boot (1.0 on 7.3.10, 2026-12-27; repeat on 1.1)
 - [ ] sleep while idle, wake, play
 - [ ] sleep while playing, wake: woofers come back, no errors in `journalctl -k`
 - [ ] hibernate and resume
-- [ ] headphones in and out while playing
+- [ ] headphones in and out while playing, with full bass and working volume
 - [ ] woofers play after a kernel update
 
 ## Checking the woofers
@@ -78,8 +86,9 @@ A 150 Hz tone is hard to hear at normal volume even when the woofers work, so me
 scripts need rg422's tools in `/usr/local/lib/xps-woofers`, which the fallback service installs.
 
 - `sudo tests/measure-woofers.py` plays 150 Hz left, right, then silence, and shows the voltage and
-  current each amp sends to its woofer. At 44% volume a working side reads about -46 and -53 dB, and
-  silence reads below -85 dB.
+  current each amp sends to its woofer. At 44% volume on 1.0, a working side reads about -53 dB
+  current and silence below -100 dB; 1.1 should read about 14 dB higher. Voltage is coarse at low levels.
+- `sudo tests/probe-split.py` and `sudo tests/probe-response.py` compare the two DACs. They expect 1.0.
 - `sudo tests/check-amps.sh` plays tones and reads the amps' power, fault and clock registers.
 
 ## Development
