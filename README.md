@@ -15,8 +15,9 @@ the amps and how to program them, with these additions:
   4 V instead of Windows' 7.5 V. Both only affect the woofers.
 
 > **Status:** 1.1 plays both woofers after boot on Fedora 44, kernel 7.3.10, with about 9 dB more signal
-> at 150 Hz than 1.0, measured at the amps. Sleep and headphones are **not yet tested on 1.1**. It also
-> builds on 7.3.6 and 7.3.8. This writes amplifier registers found by reverse engineering: use it at your
+> at 150 Hz than 1.0, measured at the amps. The woofers also came back after
+> one sleep, checked by ear. Headphones, hibernation and kernel updates are **not yet tested on 1.1**. It
+> also builds on 7.3.6 and 7.3.8. This writes amplifier registers found by reverse engineering: use it at your
 > own risk.
 
 ## Install
@@ -79,8 +80,9 @@ To load a preset by itself, EasyEffects 8.2 needs an autoload entry for the outp
 ## Test checklist
 
 - [x] woofers play after boot (1.0 and 1.1 on 7.3.10, 2026-12-27)
+- [x] sleep, wake, resume a song: woofers come back, no driver errors (1.1 on 7.3.10, 2026-12-27, by ear)
 - [ ] sleep while idle, wake, play
-- [ ] sleep while playing, wake: woofers come back, no errors in `journalctl -k`
+- [ ] sleep with audio still running, wake: woofers come back, no errors in `journalctl -k`
 - [ ] hibernate and resume
 - [ ] headphones in and out while playing, with full bass and working volume
 - [ ] woofers play after a kernel update
