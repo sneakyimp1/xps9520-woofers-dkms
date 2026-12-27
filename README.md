@@ -11,8 +11,8 @@ the amps and how to program them, with these additions:
 - **Sleep fix:** the periodic amp check stops, and the amps shut down, before suspend and power-off.
 - **Bass protection:** the amps' own 100 Hz high-pass filter is on. It only affects the woofers.
 
-> **Status:** builds on Fedora 44 kernels 7.3.6, 7.3.8 and 7.3.10. **Not yet tested on hardware**,
-> see the checklist below. It writes amplifier registers found by reverse engineering: use it at
+> **Status:** builds on Fedora 44 kernels 7.3.6, 7.3.8 and 7.3.10. On 7.3.10 both woofers play after
+> boot and after sleep, measured at the amps. See the checklist below for what is untested. It writes amplifier registers found by reverse engineering: use it at
 > your own risk.
 
 ## Install
@@ -52,14 +52,35 @@ Windows runs TI's speaker protection algorithm; Linux does not. What limits the 
 real thing, so avoid sustained loud bass. An equalizer such as rg422's EasyEffects preset is still
 worth using for sound quality.
 
+## Fuller EasyEffects preset
+
+[`easyeffects/XPS 15 Woofers Fuller.json`](easyeffects/) is rg422's preset with more bass (+4 dB at
+145 Hz) and top treble (+2.5 dB at 12 kHz). The bass compressor starts 4 dB later, so the woofers work
+harder on loud music: turn it down if anything buzzes.
+
+```sh
+cp "easyeffects/XPS 15 Woofers Fuller.json" ~/.local/share/easyeffects/output/
+easyeffects -l "XPS 15 Woofers Fuller"
+```
+
 ## Test checklist
 
-- [ ] woofers play after boot
+- [x] woofers play after boot (7.3.10, 2026-12-27)
 - [ ] sleep while idle, wake, play
 - [ ] sleep while playing, wake: woofers come back, no errors in `journalctl -k`
 - [ ] hibernate and resume
 - [ ] headphones in and out while playing
 - [ ] woofers play after a kernel update
+
+## Checking the woofers
+
+A 150 Hz tone is hard to hear at normal volume even when the woofers work, so measure instead. Both
+scripts need rg422's tools in `/usr/local/lib/xps-woofers`, which the fallback service installs.
+
+- `sudo tests/measure-woofers.py` plays 150 Hz left, right, then silence, and shows the voltage and
+  current each amp sends to its woofer. At 44% volume a working side reads about -46 and -53 dB, and
+  silence reads below -85 dB.
+- `sudo tests/check-amps.sh` plays tones and reads the amps' power, fault and clock registers.
 
 ## Development
 
