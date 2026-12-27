@@ -77,6 +77,24 @@ easyeffects -l "XPS 15 Woofers 1.1 Bass Plus"
 
 To load a preset by itself, EasyEffects 8.2 needs an autoload entry for the output route `Speakers`.
 
+## Speaker tuning without EasyEffects (experimental)
+
+`pipewire/` holds the `1.1 Bass Plus` tuning as a PipeWire filter, using the same LSP plugins and settings.
+Fed the same music, its output differs from EasyEffects' by about 78 dB less than the music itself.
+On the speakers, a phone recording of sweeps through both matched within 0.4 dB from 250 Hz to 16 kHz
+(below that was too noisy), and the tuning came back after one sleep (2026-12-27). Switching off for
+headphones is **only tested in simulation**.
+
+```bash
+sudo dnf install pipewire-module-filter-chain-lv2
+./pipewire/install.sh
+```
+
+The installer turns `easyeffects.service` off, and puts it back if the tuning doesn't connect.
+`./pipewire/uninstall.sh` undoes it. The tuning applies only to the built-in speakers and turns itself off
+for headphones. Other EasyEffects features, such as microphone noise reduction, stop too. Don't run
+EasyEffects' speaker preset at the same time, or the tuning is applied twice.
+
 ## Test checklist
 
 - [x] woofers play after boot (1.0 and 1.1 on 7.3.10, 2026-12-27)
@@ -97,6 +115,9 @@ scripts need rg422's tools in `/usr/local/lib/xps-woofers`, which the fallback s
   current and silence below -100 dB; 1.1 should read about 14 dB higher. Voltage is coarse at low levels.
 - `sudo tests/probe-split.py` and `sudo tests/probe-response.py` compare the two DACs. They expect 1.0.
 - `sudo tests/check-amps.sh` plays tones and reads the amps' power, fault and clock registers.
+
+`./tests/sweep-mic.py ab` plays sweeps through EasyEffects, PipeWire and EasyEffects again for a phone to
+record; `split` and `compare` analyse the recording. It needs the EasyEffects setup to be the active one.
 
 ## Development
 
