@@ -14,9 +14,10 @@ the amps and how to program them, with these additions:
 - **Woofer protection:** the amps' own 100 Hz high-pass filter is on, and their peak limiter is set to
   4 V instead of Windows' 7.5 V. Both only affect the woofers.
 
-> **Status:** 1.1 builds on Fedora 44 kernels 7.3.6, 7.3.8 and 7.3.10, but is **not yet tested on
-> hardware**. 1.0 played both woofers after boot and after sleep on 7.3.10, measured at the amps. This
-> writes amplifier registers found by reverse engineering: use it at your own risk.
+> **Status:** 1.1 plays both woofers after boot on Fedora 44, kernel 7.3.10, with about 9 dB more signal
+> at 150 Hz than 1.0, measured at the amps. Sleep and headphones are **not yet tested on 1.1**. It also
+> builds on 7.3.6 and 7.3.8. This writes amplifier registers found by reverse engineering: use it at your
+> own risk.
 
 ## Install
 
@@ -25,7 +26,7 @@ sudo dnf install dkms kernel-devel-$(uname -r)
 sudo ./install.sh
 ```
 
-**Load the `XPS 15 Woofers 1.1` preset below before playing anything on 1.1.** rg422's preset and the
+**Load one of the 1.1 presets below before playing anything on 1.1.** rg422's preset and the
 Fuller one boost bass to make up for the filter that 1.1 avoids, so they are far too strong for it.
 
 Reboot, then run `./status.sh`. It should say `driver loaded: patched`.
@@ -64,16 +65,20 @@ Both are based on rg422's preset.
 | Preset | For driver | Compared with rg422's |
 |---|---|---|
 | [`XPS 15 Woofers 1.1`](easyeffects/) | 1.1 | no bass boost, +2.5 dB at 12 kHz |
+| [`XPS 15 Woofers 1.1 Bass`](easyeffects/) | 1.1 | as 1.1, +4 dB at 145 Hz, later bass compression |
+| [`XPS 15 Woofers 1.1 Bass Plus`](easyeffects/) | 1.1 | as 1.1 Bass, +3 dB at 145 Hz, 3 dB lower overall |
 | [`XPS 15 Woofers Fuller`](easyeffects/) | 1.0 only | +4 dB at 145 Hz, +2.5 dB at 12 kHz, later bass compression |
 
 ```sh
 cp easyeffects/*.json ~/.local/share/easyeffects/output/
-easyeffects -l "XPS 15 Woofers 1.1"
+easyeffects -l "XPS 15 Woofers 1.1 Bass Plus"
 ```
+
+To load a preset by itself, EasyEffects 8.2 needs an autoload entry for the output route `Speakers`.
 
 ## Test checklist
 
-- [x] woofers play after boot (1.0 on 7.3.10, 2026-12-27; repeat on 1.1)
+- [x] woofers play after boot (1.0 and 1.1 on 7.3.10, 2026-12-27)
 - [ ] sleep while idle, wake, play
 - [ ] sleep while playing, wake: woofers come back, no errors in `journalctl -k`
 - [ ] hibernate and resume
