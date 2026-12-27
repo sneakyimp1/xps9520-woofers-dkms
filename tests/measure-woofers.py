@@ -11,7 +11,8 @@ import array, math, os, subprocess, sys, tempfile, time, wave
 RATE, FREQ, SEG = 48000, 150, 3
 LIB = "/usr/local/lib/xps-woofers"
 SINK = "alsa_output.pci-0000_00_1f.3.analog-stereo"
-PARTS = ("left", "right", "silence")
+PARTS = ("left", "right", "silence")  # any other name plays on both sides
+SKIP = 1.0  # seconds to ignore at the start of each part
 ARECORD = ["arecord", "-q", "-D", "hw:0,0", "-t", "raw", "-f", "S32_LE", "-c", "2", "-r", str(RATE)]
 
 
@@ -20,7 +21,8 @@ def make_tone(path):
     for part in PARTS:
         for i in range(SEG * RATE):
             v = int(0.25 * 32767 * math.sin(2 * math.pi * FREQ * i / RATE))
-            a.extend((v if part == "left" else 0, v if part == "right" else 0))
+            a.extend((v if part not in ("right", "silence") else 0,
+                      v if part not in ("left", "silence") else 0))
     with wave.open(path, "wb") as w:
         w.setnchannels(2); w.setsampwidth(2); w.setframerate(RATE)
         w.writeframes(a.tobytes())
@@ -45,14 +47,15 @@ def split(raw):
 
 def report(raw, start):
     ch = split(raw)
-    print("%-13s" % "150 Hz level" + "".join("%14s" % k for k in ch))
+    print("%-26s" % "150 Hz level" + "".join("%14s" % k for k in ch))
     for k, part in enumerate(PARTS):
-        a = int((start + k * SEG + 1.0) * RATE)
+        a = int((start + k * SEG + SKIP) * RATE)
         vals = [level(v[a:a + RATE]) if len(v) >= a + RATE else float("nan") for v in ch.values()]
-        print("%-13s" % part + "".join("%11.1f dB" % v for v in vals))
+        print("%-26s" % part + "".join("%11.1f dB" % v for v in vals))
 
 
-def main():
+def main(prepare=None, on_part=None):
+    """prepare(codec) returns extra (nid, verb, value) to restore; on_part(codec, k) runs as part k starts."""
     uid, user = os.environ.get("SUDO_UID"), os.environ.get("SUDO_USER")
     if os.geteuid() or not user:
         sys.exit("run with sudo from your own account")
@@ -88,6 +91,8 @@ def main():
         restore = [(0x08, 0x706, stream), (0x07, 0x360, amp[0]), (0x07, 0x350, amp[1]),
                    (0x07, 0x706, 0), (0x24, 0x701, c.verb(0x24, 0xF01, 0) & 0xFF),
                    (0x18, 0x707, c.verb(0x18, 0xF07, 0) & 0xFF)]
+        if prepare:
+            restore += prepare(c)
         c.verb(0x08, 0x706, 0)
         c.verb(0x07, 0x200 | (fmt >> 8), fmt & 0xFF)
         c.verb(0x07, 0x370, 0x17)  # unmute, 0 dB
@@ -101,7 +106,11 @@ def main():
             if c.verb(0x02, 0xF06, 0) & 0xFF:
                 break
             time.sleep(0.02)
-        start = f_mark / (8 * RATE) + time.time() - t_mark
+        t0 = time.time()
+        start = f_mark / (8 * RATE) + t0 - t_mark
+        for k in range(len(PARTS) if on_part else 0):
+            time.sleep(max(0, t0 + k * SEG - time.time()))
+            on_part(c, k)
         player.wait(timeout=SEG * len(PARTS) + 5)
         time.sleep(1)
     finally:
