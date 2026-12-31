@@ -95,6 +95,21 @@ The installer turns `easyeffects.service` off, and puts it back if the tuning do
 for headphones. Other EasyEffects features, such as microphone noise reduction, stop too. Don't run
 EasyEffects' speaker preset at the same time, or the tuning is applied twice.
 
+## Microphone noise removal
+
+The built-in mics pick up the fans, mainly as a constant tone at four times the fan speed (293 Hz at
+4,400 rpm). `mic/` removes it with RNNoise, inside PipeWire. Apps get the cleaned-up mic automatically.
+
+```bash
+./mic/install.sh
+```
+
+It needs `rnnoise` and `gcc`, and no root. `./mic/uninstall.sh` undoes it. With only the fans running, an app
+hears about -65 dB instead of -34 dB. In a test with recorded and synthetic speech mixed into the fan noise,
+the speech level changed by at most 1.5 dB. It adds roughly 30 ms of delay, combines both mics into one channel, and
+also applies to a headset mic. Real speech sounds clear by ear (2026-12-30). **Not yet tested**: sleep, headset mics. If an `rnnoise` update
+stops it from starting, run the installer again.
+
 ## Test checklist
 
 - [x] woofers play after boot (1.0 and 1.1 on 7.3.10, 2026-12-27)

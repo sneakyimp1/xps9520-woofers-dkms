@@ -1,0 +1,15 @@
+[Unit]
+Description=XPS 15 mic noise removal (PipeWire filter)
+After=pipewire.service wireplumber.service
+BindsTo=pipewire.service
+
+[Service]
+Environment=LADSPA_PATH=%h/.local/lib/xps15-mic
+ExecStart=/usr/bin/pipewire -c xps15-mic.conf
+Restart=on-failure
+RestartSec=2
+Slice=session.slice
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=pipewire.service
